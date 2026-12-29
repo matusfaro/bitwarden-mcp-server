@@ -49,6 +49,27 @@ index.ts (tool routing)
 3. **Security First**: All inputs validated and sanitized before execution
 4. **Consistent Patterns**: Same structure for CLI and API tools
 
+## The agent (this fork)
+
+Unless `BW_AGENT=off`, `executeCliCommand()` sends every command to an agent
+process that all servers of this user share. Only the agent runs `bw`.
+
+- `src/agent/client.ts`: the server's side; starts the agent if there is none.
+- `src/agent/channel.ts`: the socket and its messages. Raise `PROTOCOL` when
+  older agents cannot serve newer servers: they are then replaced.
+- `src/agent/server.ts`: answers, and makes sure there is one agent per login.
+- `src/agent/vault.ts`: when to unlock and lock. No I/O, so it is tested alone.
+- `src/agent/desktop.ts`: unlocks through the Bitwarden desktop app.
+
+Rules to keep:
+
+- The session key and the user key never leave the agent: not in a message, a
+  log or an error.
+- The agent validates each command again (`runBw`), like the server does.
+- Automatic prompts stop for a minute after the user said no.
+
+The end-to-end tests run `dist/`, so build before `npm test`.
+
 ## Unlock tool
 
 The `unlock` tool reuses the CLI interface but has a custom security model

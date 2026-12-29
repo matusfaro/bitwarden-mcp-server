@@ -1,4 +1,86 @@
-# Bitwarden MCP Server
+# Bitwarden MCP Server, with a shared vault
+
+> [!NOTE]
+> This is an unofficial fork of [bitwarden/mcp-server](https://github.com/bitwarden/mcp-server). It is not made, supported or endorsed by Bitwarden Inc.
+
+MCP clients start a server of their own for every session, and each server of the original has to be unlocked by itself: with a key from `bw unlock` in its settings, or a password prompt that ends the sessions of the others. In this fork, all servers share one **agent** that holds the unlocked vault in memory:
+
+```
+MCP server ─┐
+MCP server ─┼─ private socket ─ agent ─ bw
+MCP server ─┘                     └─ Touch ID through the Bitwarden app, or a password prompt
+```
+
+- **Unlock once.** The first tool that needs the vault asks for your fingerprint through the Bitwarden desktop app, or for your master password in a window of the system. After that, every server can use it.
+- **Lock when you want.** After a time without use, when the screen locks, when the system sleeps or is idle, right after each tool call, or never. Locking one locks all.
+- **No key in settings.** The key of the vault stays in the agent. The servers send it commands and never see the key, and neither does the AI.
+
+## Setup
+
+1. Install the [Bitwarden CLI](https://bitwarden.com/help/cli/) and log in once: `bw login`.
+2. For Touch ID, turn on **Unlock with Touch ID** and **Allow browser integration** in the settings of the Bitwarden desktop app. Leave **Require verification for browser integration** off: its fingerprint can only be compared in the browser extension.
+3. Install the server:
+
+   ```bash
+   git clone https://github.com/matusfaro/bitwarden-mcp-server.git
+   cd bitwarden-mcp-server
+   npm ci && npm run build
+   npm install --global "./$(npm pack --silent)"
+   ```
+
+4. Add it to your MCP client:
+
+   ```json
+   {
+     "mcpServers": {
+       "bitwarden": {
+         "command": "mcp-server-bitwarden",
+         "env": { "BW_VAULT_TIMEOUT": "15m,on-lock,on-sleep" }
+       }
+     }
+   }
+   ```
+
+### When the vault locks
+
+`BW_VAULT_TIMEOUT` takes one of these, or several separated by commas; the first that applies locks the vault.
+
+| Value                   | The vault locks                                              |
+| ----------------------- | ------------------------------------------------------------ |
+| `15`, `90s`, `4h`, `1d` | when it was not used for this long (minutes without a unit)  |
+| `on-lock`               | when the screen locks                                        |
+| `on-sleep`              | when the system sleeps                                       |
+| `on-idle`               | after 5 minutes without keyboard or mouse input              |
+| `immediately` (alone)   | after each tool call, so every one asks                      |
+| `never` (alone)         | only with the `lock` tool, after a logout or after a restart |
+
+The default is `15m,on-lock,on-sleep`. If servers have different settings, those of the latest request count.
+
+### Other settings
+
+| Variable             | Values                                                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `BW_UNLOCK_METHOD`   | `auto` (default): the app if possible, else the password. `biometric`: only the app. `password`: only the password. |
+| `BW_AGENT`           | `off` turns the agent off: each server is unlocked by itself, or with `BW_SESSION`, as in the original.             |
+| `BW_AGENT_DIRECTORY` | Where the socket and the log of the agent are. Default: `~/.bitwarden-mcp`.                                         |
+
+All settings of the original apply too; see [Environment Variables](#environment-variables). `BW_SESSION` is only used with `BW_AGENT=off`.
+
+In a terminal, `mcp-server-bitwarden status`, `unlock` and `lock` show and change the shared vault.
+
+### Good to know
+
+- **Any program that runs as you can use the vault while it is unlocked**, as with `ssh-agent`: the socket keeps out other users, not your own programs. Choose the timeout accordingly.
+- `bw` keeps one session per login. Unlocking or locking it in a terminal ends the session of the agent, which then asks again, and the other way round. For a login of its own, set `BITWARDENCLI_APPDATA_DIR`.
+- If you say no to a prompt, no tool asks again for a minute, except `unlock`.
+- The agent ends by itself a minute after the last server has gone and the vault is locked.
+- It works on macOS and Linux. On Linux, `on-lock` and `on-idle` need systemd's `loginctl`. On Windows there is no agent, and each server is unlocked by itself.
+
+---
+
+The rest of this document is that of the original.
+
+## The original server
 
 A Model Context Protocol (MCP) server that provides AI assistants with secure access to Bitwarden password manager functionality through two complementary interfaces:
 

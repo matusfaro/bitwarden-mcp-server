@@ -22,6 +22,15 @@ import {
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 
+import {
+  agentLock,
+  agentRelease,
+  agentSettings,
+  agentState,
+  agentUnlock,
+  usesAgent,
+} from './agent/client.js';
+
 // Import tool definitions
 import { cliTools, organizationApiTools } from './tools/index.js';
 
@@ -95,10 +104,14 @@ import {
  * Main server setup and execution
  */
 async function runServer(): Promise<void> {
+  // Wrong settings are said at once, not at the first use of the vault.
+  if (usesAgent()) agentSettings();
+  let activeCalls = 0;
+
   const server = new Server(
     {
       name: 'Bitwarden MCP Server',
-      version: '2026.12.0',
+      version: '2026.12.0-agent.1',
     },
     {
       capabilities: {
@@ -113,6 +126,7 @@ async function runServer(): Promise<void> {
     async (request: CallToolRequest) => {
       const { name, arguments: args } = request.params;
 
+      activeCalls++;
       try {
         switch (name) {
           // CLI Tools (Personal Vault Operations)
@@ -264,6 +278,8 @@ async function runServer(): Promise<void> {
           ],
           isError: true,
         };
+      } finally {
+        if (--activeCalls === 0 && usesAgent()) await agentRelease();
       }
     },
   );
@@ -281,13 +297,55 @@ async function runServer(): Promise<void> {
   console.error('Bitwarden MCP Server running on stdio');
 }
 
+/**
+ * `lock`, `unlock` and `status` of the shared vault, for a terminal, and
+ * `agent`, which client.ts starts.
+ */
+async function runCommand(command: string): Promise<void> {
+  if (command === 'agent') {
+    const { runAgent } = await import('./agent/main.js');
+    await runAgent();
+    process.exit(0);
+  }
+  if (!usesAgent()) throw new Error('The agent is turned off');
+  switch (command) {
+    case 'lock': {
+      const { exitCode, errorOutput } = await agentLock();
+      if (exitCode !== 0) throw new Error(errorOutput);
+      console.log('Locked.');
+      return;
+    }
+    case 'unlock': {
+      const result = await agentUnlock();
+      if (!result.success) throw new Error(result.error);
+      console.log(result.message);
+      return;
+    }
+    case 'status': {
+      const { unlocked, timeout, locksInMs } = await agentState();
+      console.log(
+        `${unlocked ? 'Unlocked' : 'Locked'}, timeout: ${timeout}` +
+          (locksInMs === null
+            ? ''
+            : `, locks in ${Math.ceil(locksInMs / 1000)} s if not used`),
+      );
+      return;
+    }
+    default:
+      throw new Error(
+        `Unknown command: ${command}. Use lock, unlock or status.`,
+      );
+  }
+}
+
 // Only run the server if this file is executed directly
 // Resolve symlinks so the check works when invoked via npm bin wrapper
 const isMainModule =
   process.argv[1] != null &&
   realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMainModule) {
-  runServer().catch((error) => {
+  const command = process.argv[2];
+  (command ? runCommand(command) : runServer()).catch((error) => {
     console.error('Fatal error running server:', error);
     process.exit(1);
   });

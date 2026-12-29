@@ -6,7 +6,8 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 
 export const lockTool: Tool = {
   name: 'lock',
-  description: 'Lock the vault',
+  description:
+    'Lock the vault for every MCP server of this user. The next tool that needs it asks the user to unlock it.',
   inputSchema: {
     type: 'object',
     properties: {},
@@ -16,7 +17,7 @@ export const lockTool: Tool = {
 export const unlockTool: Tool = {
   name: 'unlock',
   description:
-    'Unlock the Bitwarden vault. Takes no parameters. Prompts the user for their master password through a native OS dialog; the password is never exposed to the MCP protocol or the LLM. Not supported in headless or non-interactive environments — run "bw unlock --raw" manually and set BW_SESSION in that case.',
+    'Unlock the Bitwarden vault. Takes no parameters. Rarely needed: tools that need the vault unlock it by themselves. Asks the user for their fingerprint through the Bitwarden desktop app, or for their master password through a native OS dialog; neither is ever exposed to the MCP protocol or the LLM. All MCP servers of this user share the unlocked vault until it locks again. Not supported in headless environments — run "bw unlock --raw" manually, and set BW_SESSION and BW_AGENT=off in that case.',
   inputSchema: {
     type: 'object',
     properties: {},

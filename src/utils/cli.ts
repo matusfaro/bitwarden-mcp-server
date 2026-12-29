@@ -3,6 +3,7 @@
  */
 
 import { spawn } from 'child_process';
+import { agentExec, usesAgent } from '../agent/client.js';
 import { resolveBwInvocation } from './bw-cli.js';
 import { buildBwChildEnv } from './bw-env.js';
 import { buildSafeCommand, isValidBitwardenCommand } from './security.js';
@@ -52,7 +53,7 @@ function lifetimeBoundMs(command: string): number {
  * @param parameters - Array of command parameters (will be validated)
  * @returns Promise resolving to CLI response with output or error
  */
-export async function executeCliCommand(
+export async function runBw(
   baseCommand: string,
   parameters: readonly string[] = [],
 ): Promise<CliResponse> {
@@ -154,4 +155,18 @@ export async function executeCliCommand(
       errorOutput: errorMessage,
     } as const;
   }
+}
+
+/**
+ * Executes a Bitwarden CLI command: through the agent, which holds the
+ * unlocked vault for every server of this user, or in this process if the
+ * agent is turned off. Unlocks the vault if the agent finds it locked.
+ */
+export function executeCliCommand(
+  baseCommand: string,
+  parameters: readonly string[] = [],
+): Promise<CliResponse> {
+  return usesAgent()
+    ? agentExec(baseCommand, parameters)
+    : runBw(baseCommand, parameters);
 }

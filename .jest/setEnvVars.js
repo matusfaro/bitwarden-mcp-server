@@ -7,3 +7,4 @@ const platformDirs = isWindows
   ? 'C:/Users,C:/home/user,C:/path/to,C:/tmp,D:/Backup'
   : '/home/user,/path/to,/tmp';
 process.env.BW_ALLOWED_DIRECTORIES = `${process.cwd()},${platformDirs}`;
+process.env.BW_AGENT = 'off';
