@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+// Stands in for the Bitwarden CLI: the same data file, sessions and messages.
+const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
+
+const directory = process.env.BITWARDENCLI_APPDATA_DIR;
+const file = path.join(directory, "data.json");
+const args = process.argv.slice(2);
+fs.appendFileSync(path.join(directory, "calls.log"), `${args.join(" ")}\n`);
+
+const data = JSON.parse(fs.readFileSync(file, "utf8"));
+const user = data.global_account_activeAccountId;
+const slot = `__PROTECTED__${user}_user_auto`;
+const save = () => fs.writeFileSync(file, JSON.stringify(data));
+const fail = (text) => {
+    console.error(text);
+    process.exit(1);
+};
+
+function isUnlocked() {
+    try {
+        const key = Buffer.from(process.env.BW_SESSION, "base64");
+        const text = Buffer.from(data[slot], "base64");
+        const [iv, mac, body] = [
+            text.subarray(1, 17),
+            text.subarray(17, 49),
+            text.subarray(49),
+        ];
+        const expected = crypto
+            .createHmac("sha256", key.subarray(32))
+            .update(iv)
+            .update(body)
+            .digest();
+        if (text[0] !== 2 || !expected.equals(mac)) return false;
+        const cipher = crypto.createDecipheriv(
+            "aes-256-cbc",
+            key.subarray(0, 32),
+            iv,
+        );
+        const user = Buffer.concat([cipher.update(body), cipher.final()]);
+        return user.toString() === "the user key";
+    } catch {
+        return false;
+    }
+}
+
+if (args[0] === "status") {
+    const status = !user
+        ? "unauthenticated"
+        : isUnlocked()
+          ? "unlocked"
+          : "locked";
+    console.log(JSON.stringify({ userEmail: "a@b.example", status }));
+} else if (!user) {
+    fail("You are not logged in.");
+} else if (args[0] === "unlock") {
+    const name = args[args.indexOf("--passwordenv") + 1];
+    if (process.env[name] !== "correct") fail("Invalid master password.");
+    const key = crypto.randomBytes(64);
+    const iv = crypto.randomBytes(16);
+    const cipher = crypto.createCipheriv(
+        "aes-256-cbc",
+        key.subarray(0, 32),
+        iv,
+    );
+    const body = Buffer.concat([cipher.update("the user key"), cipher.final()]);
+    const mac = crypto
+        .createHmac("sha256", key.subarray(32))
+        .update(iv)
+        .update(body)
+        .digest();
+    data[slot] = Buffer.concat([Buffer.from([2]), iv, mac, body]).toString(
+        "base64",
+    );
+    save();
+    console.log(key.toString("base64"));
+} else if (args[0] === "lock") {
+    delete data[slot];
+    save();
+    console.log("Your vault is locked.");
+} else if (!isUnlocked()) {
+    fail("Vault is locked.");
+} else {
+    console.log(JSON.stringify([{ name: "an item", args }]));
+}

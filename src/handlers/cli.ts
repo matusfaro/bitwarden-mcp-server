@@ -2,6 +2,12 @@
  * CLI command handlers for personal vault operations
  */
 
+import {
+  agentLock,
+  agentState,
+  agentUnlock,
+  usesAgent,
+} from '../agent/client.js';
 import { executeCliCommand } from '../utils/cli.js';
 import {
   runWithStagedDownload,
@@ -68,6 +74,7 @@ function toMcpFormat(response: CliResponse) {
 }
 
 export const handleLock = withValidation(lockSchema, async () => {
+  if (usesAgent()) return toMcpFormat(await agentLock());
   // Clear the in-memory session before running `bw lock`. The intent of
   // calling `lock` is "I want the session gone" — clearing up-front
   // means we never leave a stale BW_SESSION in process.env if `bw lock`
@@ -79,7 +86,7 @@ export const handleLock = withValidation(lockSchema, async () => {
 });
 
 export const handleUnlock = withValidation(unlockSchema, async () => {
-  const result = await runUnlockFlow();
+  const result = usesAgent() ? await agentUnlock() : await runUnlockFlow();
   return {
     isError: !result.success,
     content: [
@@ -98,6 +105,15 @@ export const handleSync = withValidation(syncSchema, async () => {
 
 export const handleStatus = withValidation(statusSchema, async () => {
   const response = await executeCliCommand('status', []);
+  if (usesAgent() && response.exitCode === 0 && response.output) {
+    // When it locks is only known to the agent.
+    const { timeout, locksInMs } = await agentState();
+    response.output = JSON.stringify({
+      ...(JSON.parse(response.output) as object),
+      vaultTimeout: timeout,
+      locksInSeconds: locksInMs === null ? null : Math.ceil(locksInMs / 1000),
+    });
+  }
   return toMcpFormat(response);
 });
 

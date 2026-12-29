@@ -118,6 +118,8 @@ export async function runUnlockFlow(): Promise<UnlockResult> {
     const unlockResult = await executeBwUnlock(passwordResult.password);
     if (unlockResult.success) {
       consecutiveFailures = 0;
+      // The user agreed: the vault may lock and be needed again at once.
+      lastAttemptAt = 0;
     } else {
       recordFailure();
     }
